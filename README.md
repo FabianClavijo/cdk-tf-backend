@@ -1,58 +1,162 @@
+# Terraform Backend on AWS with CDK (Python)
 
-# Welcome to your CDK Python project!
+This project provisions a **secure and production-ready Terraform remote backend** on AWS using **AWS CDK (Python)**.
+It creates:
 
-This is a blank project for CDK development with Python.
+* An **S3 bucket** (versioned, encrypted, SSL-only, no public access) for Terraform state files.
+* A **DynamoDB table** for Terraform state locking and consistency.
 
-The `cdk.json` file tells the CDK Toolkit how to execute your app.
+The stack is defined in Python code with AWS CDK, ensuring reproducibility and automation.
 
-This project is set up like a standard Python project.  The initialization
-process also creates a virtualenv within this project, stored under the `.venv`
-directory.  To create the virtualenv it assumes that there is a `python3`
-(or `python` for Windows) executable in your path with access to the `venv`
-package. If for any reason the automatic creation of the virtualenv fails,
-you can create the virtualenv manually.
+---
 
-To manually create a virtualenv on MacOS and Linux:
+## 📐 Architecture
 
-```
-$ python -m venv .venv
-```
+![Architecture](./docs/terraform-backend-aws.png)
 
-After the init process completes and the virtualenv is created, you can use the following
-step to activate your virtualenv.
+* **S3 Bucket** → Stores Terraform state (`terraform.tfstate`).
+* **DynamoDB Table** → Stores lock information to avoid concurrent state changes.
+* **CDK Stack** → Manages lifecycle of both resources.
 
-```
-$ source .venv/bin/activate
-```
+---
 
-If you are a Windows platform, you would activate the virtualenv like this:
+## 📂 Project Structure
 
 ```
-% .venv\Scripts\activate.bat
+cdk-tf-backend/
+│
+├── app.py                     # Entry point for CDK app
+├── stacks/
+│   └── tf_backend_stack.py    # CDK stack defining S3 + DynamoDB
+├── requirements.txt           # Python dependencies (aws-cdk-lib, constructs)
+├── cdk.json                   # Context & settings (optional)
+└── README.md                  # Project documentation
 ```
 
-Once the virtualenv is activated, you can install the required dependencies.
+---
+
+## 🚀 Deployment
+
+### 1. Install dependencies
+
+* [AWS CLI v2](https://docs.aws.amazon.com/cli/) configured with a user that has `AdministratorAccess`.
+* [Node.js (LTS)](https://nodejs.org/en) and [AWS CDK](https://docs.aws.amazon.com/cdk/).
+* Python 3.9+ with `pip`.
+
+```powershell
+npm install -g aws-cdk
+cdk --version
+```
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+### 2. Bootstrap CDK (only once per account/region)
+
+```powershell
+cdk bootstrap aws://<ACCOUNT_ID>/<REGION>
+```
+
+### 3. Deploy the stack
+
+```powershell
+cdk deploy
+```
+
+Outputs:
 
 ```
-$ pip install -r requirements.txt
+Outputs:
+TfBackendStack.BucketName = tfstate-demo-yourunique123
+TfBackendStack.TableName  = tfstate-locks
 ```
 
-At this point you can now synthesize the CloudFormation template for this code.
+---
 
+## ⚙️ Usage with Terraform
+
+In your Terraform project, configure the backend:
+
+```hcl
+terraform {
+  backend "s3" {
+    bucket         = "tfstate-demo-yourunique123"  # from CDK output
+    key            = "eks-demo/terraform.tfstate"
+    region         = "us-east-1"
+    dynamodb_table = "tfstate-locks"
+    encrypt        = true
+  }
+}
 ```
-$ cdk synth
+
+Reinitialize:
+
+```powershell
+terraform init -reconfigure
 ```
 
-To add additional dependencies, for example other CDK libraries, just add
-them to your `setup.py` file and rerun the `pip install -r requirements.txt`
-command.
+Terraform will now store its state remotely in S3 with DynamoDB locks.
 
-## Useful commands
+---
 
- * `cdk ls`          list all stacks in the app
- * `cdk synth`       emits the synthesized CloudFormation template
- * `cdk deploy`      deploy this stack to your default AWS account/region
- * `cdk diff`        compare deployed stack with current state
- * `cdk docs`        open CDK documentation
+## 🛠️ Stack Contents
 
-Enjoy!
+* **S3 bucket**
+
+  * Versioning enabled
+  * AES-256 server-side encryption
+  * Blocked public access
+  * Enforce SSL
+* **DynamoDB table**
+
+  * On-demand capacity mode
+  * Primary key: `LockID` (string)
+
+Both resources default to `RemovalPolicy.DESTROY` for demo purposes.
+In production, update to `RETAIN` to avoid state loss.
+
+---
+
+## 🧹 Cleanup
+
+Remove all resources with:
+
+```powershell
+cdk destroy
+```
+
+*(The stack enables `auto_delete_objects` so the S3 bucket will be emptied automatically.)*
+
+---
+
+## 📌 Notes
+
+* **Account/Region:** The stack uses your current AWS CLI credentials. You may hardcode values in `app.py` with `cdk.Environment(account="123456789012", region="us-east-1")`.
+* **Bucket name:** Must be globally unique in AWS. Override via `cdk.json` context or `-c bucketName=...`.
+* **Permissions:** Ensure your CLI user has rights to manage S3, DynamoDB, and CloudFormation.
+
+---
+
+## 🔮 Next Steps
+
+* Integrate this stack into a **multi-account CDK pipeline** for enterprise use.
+* Add **KMS-managed encryption** for stricter compliance.
+* Use **CDK Pipelines** to automate deployment of backend + Terraform stacks.
+* Combine with **GitHub Actions** or **Azure DevOps pipelines** for CI/CD.
+
+## 🔮 Deployment visualization
+
+### 1) Console Output from CDK
+
+![consoleOut](assets/succesfully-deployed.png)
+\- Console print of deployed resources.
+
+### 2) GUI resources visualization
+
+![s3Bucket](assets/s3-bucket-GUI.png)
+\- GUI of the S3 bucket.
+
+![dynamoTable](assets/dynamodb-table-GUI.png)
+\- GUI of the DynamoDB table.
